@@ -32,7 +32,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.runtime_data = coordinator
     # the gauges taken out of the settings
     registry = dr.async_get(hass)
-    wanted = {(DOMAIN, str(sid)) for sid in coordinator.stations}
+    wanted = {(DOMAIN, sid) for sid in coordinator.stations}
     for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
         if not device.identifiers & wanted:
             registry.async_remove_device(device.id)

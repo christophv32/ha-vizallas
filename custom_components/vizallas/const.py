@@ -9,4 +9,4 @@ UPDATE_INTERVAL = timedelta(minutes=30)
 
 EVENT_GRADE = f"{DOMAIN}_keszultseg"
 CARD_URL = f"/{DOMAIN}/vizallas-card.js"
-ATTRIBUTION = "Forrás: Országos Vízügyi Főigazgatóság, data.vizugy.hu (tájékoztató jellegű, ellenőrizetlen adat)"
+ATTRIBUTION = "Forrás: Országos Vízügyi Főigazgatóság, www.vizugy.hu (tájékoztató jellegű, ellenőrizetlen adat)"

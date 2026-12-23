@@ -1,90 +1,59 @@
-"""Client for the open data service of the Hungarian water authority (data.vizugy.hu).
+"""Reads the official RSS feed of the Hungarian water authority with the water levels.
 
-The data is free to use with the source named. It is raw, unverified measurement data.
+The terms in the feed allow its use if www.vizugy.hu is named and linked as the source. It has the last
+reading of about a thousand gauges, so the history is collected by the integration itself.
 """
 from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
+import html
+import re
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import aiohttp
 
-TOKEN_URL = "https://data.vizugy.hu/AuthApi/auth/token"
-STATIONS_URL = "https://vmservice.vizugy.hu/vraquery/Vra/InternetVmo/11/false"
-SERIES_URL = "https://vmservice.vizugy.hu/vraquery/TS/TsShortList"
-
-LEVEL = 68  # cm
-DISCHARGE = 87  # m3/s
-TEMPERATURE = 85  # °C
-
-_TIMEOUT = aiohttp.ClientTimeout(total=45)
-_TOKEN_LIFE = timedelta(minutes=10)  # valid for 15
-_LOCAL = ZoneInfo("Europe/Budapest")
+FEED_URL = "https://www.vizugy.hu/rss/?type=1"
+_TIMEOUT = aiohttp.ClientTimeout(total=60)
+_ITEM = re.compile(r"<item>(.*?)</item>", re.S)
+_TITLE = re.compile(r"<title>(.*?):\s*(-?\d+)\s*cm\s*-\s*LNV:\s*(-?\d*)\s*cm\s*</title>", re.S)
+_DATE = re.compile(r"<pubDate>(.*?)</pubDate>", re.S)
 
 
 class WaterApiError(Exception):
-    """The service did not answer or the answer is not usable."""
+    """The feed did not answer or is not usable."""
 
 
-class WaterApi:
-    """Stations and time series."""
-
-    def __init__(self, session: aiohttp.ClientSession) -> None:
-        self._session = session
-        self._token = ""
-        self._token_at: datetime | None = None
-
-    async def _headers(self) -> dict[str, str]:
-        now = datetime.now(tz=_LOCAL)
-        if not self._token_at or now - self._token_at > _TOKEN_LIFE:
-            async with self._session.get(TOKEN_URL, timeout=_TIMEOUT) as resp:
-                resp.raise_for_status()
-                self._token = (await resp.json(content_type=None))["access_token"]
-            self._token_at = now
-        return {"Authorization": f"Bearer {self._token}"}
-
-    async def _request(self, method: str, url: str, **kwargs: Any) -> Any:
+def parse_feed(text: str, now: datetime) -> dict[str, dict[str, Any]]:
+    """Last readings by gauge key: ``{"Budapest|891": {"nev", "lnv", "ido", "szint"}}``."""
+    out: dict[str, dict[str, Any]] = {}
+    for item in _ITEM.findall(text):
+        title, date = _TITLE.search(item), _DATE.search(item)
+        if not title or not date:
+            continue  # a gauge without a value
         try:
-            async with self._session.request(
-                method, url, headers=await self._headers(), timeout=_TIMEOUT, **kwargs
-            ) as resp:
-                if resp.status in (401, 403):
-                    self._token_at = None
-                resp.raise_for_status()
-                return await resp.json(content_type=None)
-        except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, TypeError, ValueError) as err:
-            raise WaterApiError(f"{type(err).__name__}: {err}") from err
+            when = parsedate_to_datetime(date[1].strip())
+        except ValueError:
+            continue
+        if when > now + timedelta(hours=1):
+            continue
+        name = " ".join(html.unescape(title[1]).split())
+        record = int(title[3] or 0)
+        reading = {"nev": name, "lnv": record or None, "ido": when, "szint": float(title[2])}
+        key = f"{name}|{record}"
+        if key not in out or out[key]["ido"] < when:
+            out[key] = reading
+    if not out:
+        raise WaterApiError("no readings in the feed")
+    return out
 
-    async def stations(self) -> list[dict[str, Any]]:
-        """All surface water gauges."""
-        data = await self._request("GET", STATIONS_URL)
-        if not isinstance(data, list) or not data:
-            raise WaterApiError("empty station list")
-        return data
 
-    async def series(self, ids: list[int], kind: int, days: float) -> dict[int, list[tuple[datetime, float]]]:
-        """Measurements by station, the oldest first."""
-        now = datetime.now(tz=_LOCAL)
-        fmt = "%Y-%m-%d %H:%M:%S"
-        body = {
-            "torzsszamList": ids,
-            "adatFajtaKod": kind,
-            "adatTipusKod": 100,
-            "startTime": (now - timedelta(days=days)).strftime(fmt),
-            "endTime": now.strftime(fmt),
-            "dataExtFilter": None,
-            "valueFilter": "Relativ",
-            "amKodFilter": [0],
-        }
-        data = await self._request("POST", SERIES_URL, json=body)
-        out: dict[int, list[tuple[datetime, float]]] = {}
-        for item in data or []:
-            points = [
-                (datetime.fromisoformat(p["UTCTime"].replace("Z", "+00:00")), float(p["Adat"]))
-                for p in item.get("TsItemList") or []
-                if p.get("Adat") is not None and p.get("UTCTime")
-            ]
-            out[int(item["ItemId"])] = sorted(points)
-        return out
+async def fetch_feed(session: aiohttp.ClientSession, now: datetime) -> dict[str, dict[str, Any]]:
+    try:
+        async with session.get(FEED_URL, timeout=_TIMEOUT) as resp:
+            resp.raise_for_status()
+            text = (await resp.read()).decode("utf-8", errors="replace")
+    except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+        raise WaterApiError(f"{type(err).__name__}: {err}") from err
+    return parse_feed(text, now)

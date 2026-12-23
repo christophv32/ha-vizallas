@@ -16,7 +16,7 @@
       "no_station": "Choose at least one gauge."
     },
     "abort": {
-      "cannot_connect": "data.vizugy.hu cannot be reached. Try again later.",
+      "cannot_connect": "www.vizugy.hu cannot be reached. Try again later.",
       "single_instance_allowed": "Already configured. Use Configure to add more gauges."
     }
   },
@@ -36,19 +36,13 @@
       "no_station": "Choose at least one gauge."
     },
     "abort": {
-      "cannot_connect": "data.vizugy.hu cannot be reached. Try again later."
+      "cannot_connect": "www.vizugy.hu cannot be reached. Try again later."
     }
   },
   "entity": {
     "sensor": {
       "level": {
         "name": "Water level"
-      },
-      "temperature": {
-        "name": "Water temperature"
-      },
-      "discharge": {
-        "name": "Discharge"
       }
     },
     "binary_sensor": {

@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import re
 from typing import Any
+
+from .stations import STATIONS
 
 GRADE_TEXT = {0: "nincs", 1: "I. fok", 2: "II. fok", 3: "III. fok"}
 TREND_RISING, TREND_FALLING, TREND_STEADY = "arad", "apad", "stagnal"
@@ -11,29 +14,26 @@ _HYSTERESIS = 5  # cm, so that a level wavering around a limit does not send a m
 Point = tuple[datetime, float]
 
 
-def station_info(raw: dict[str, Any]) -> dict[str, Any]:
-    """The fields we need, stored with the settings so that a restart does not need the list."""
-    water = (raw.get("MdrNev") or "").strip()
+def station_info(key: str, reading: dict[str, Any]) -> dict[str, Any]:
+    """What is known about a gauge; stored with the settings."""
+    name, _, record = key.rpartition("|")
+    known = STATIONS.get((name, int(record)), {})
     return {
-        "id": int(raw["Tsz"]),
-        "nev": (raw.get("Nev") or "").strip(),
-        "viz": water,
-        "fkm": raw.get("Fkm") or None,
-        "fokok": [raw.get("KF1"), raw.get("KF2"), raw.get("KF3")],
-        "lkv": raw.get("LKV"),
-        "lnv": raw.get("LNV"),
-        "lat": raw.get("Lat"),
-        "lon": raw.get("Lon"),
-        "vizig": raw.get("Vizig"),
+        "id": key,
+        "nev": reading["nev"],
+        "viz": known.get("viz", ""),
+        "fkm": known.get("fkm"),
+        "fokok": known.get("fokok", [None, None, None]),
+        "lkv": known.get("lkv"),
+        "lnv": reading["lnv"],
     }
 
 
 def station_label(info: dict[str, Any]) -> str:
     """``Duna – Budapest (1646,5 fkm)``; the name alone if it already has the water in it."""
     name, water = info["nev"], info["viz"]
-    label = name if not water or water.lower() in name.lower() else f"{water} – {name}"
-    is_lake = "balaton" in water.lower() or "-tó" in water.lower()
-    return f"{label} ({info['fkm']:g} fkm)".replace(".", ",") if info["fkm"] and not is_lake else label
+    label = name if not water or water.lower() in re.split(r"[\s,]+", name.lower()) else f"{water} – {name}"
+    return f"{label} ({info['fkm']:g} fkm)".replace(".", ",") if info["fkm"] else label
 
 
 def sort_key(info: dict[str, Any]) -> tuple[Any, ...]:

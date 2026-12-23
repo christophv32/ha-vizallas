@@ -1,4 +1,4 @@
-"""Config flow: choose the gauges from the list of the water authority."""
+"""Config flow: choose the gauges from the feed of the water authority."""
 from __future__ import annotations
 
 import logging
@@ -10,8 +10,9 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResu
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
-from .api import WaterApi, WaterApiError
+from .api import WaterApiError, fetch_feed
 from .const import CONF_STATIONS, DOMAIN
 from .model import sort_key, station_info, station_label
 
@@ -19,9 +20,9 @@ _LOGGER = logging.getLogger(__name__)
 
 
 async def _load(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
-    raw = await WaterApi(async_get_clientsession(hass)).stations()
-    infos = sorted((station_info(s) for s in raw if s.get("Tsz") and s.get("Nev")), key=sort_key)
-    return {str(i["id"]): i for i in infos}
+    feed = await fetch_feed(async_get_clientsession(hass), dt_util.utcnow())
+    infos = sorted((station_info(key, reading) for key, reading in feed.items()), key=sort_key)
+    return {i["id"]: i for i in infos}
 
 
 def _schema(stations: dict[str, dict[str, Any]], chosen: list[str]) -> vol.Schema:
@@ -75,7 +76,7 @@ class WaterOptionsFlow(OptionsFlow):
         self._stations: dict[str, dict[str, Any]] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        current = {str(s["id"]): s for s in self.config_entry.options[CONF_STATIONS]}
+        current = {s["id"]: s for s in self.config_entry.options[CONF_STATIONS]}
         if not self._stations:
             try:
                 self._stations = current | await _load(self.hass)
