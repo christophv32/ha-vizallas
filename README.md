@@ -48,6 +48,8 @@ Nagyjából ezer mérce közül választhatsz. A fontosabbaknál (kb. 130) a ké
 
 Irányítópult → szerkesztés → **Kártya hozzáadása → Vízállás**. Magától megtalálja a mércéidet. A lista egyik sorára koppintva az a mérce kerül a nagy képre. Amelyik készültségi szint felett jár, magától előre kerül.
 
+> **Nem látod a kártyát?** Előbb az integrációt kell hozzáadni a **Beállítások → Eszközök és szolgáltatások** alatt, a HACS csak letölti. Utána frissítsd az oldalt, telefonon zárd be és nyisd meg az alkalmazást. A kártya magától bekerül a **Beállítások → Irányítópultok → ⋮ → Erőforrások** közé. Ha az erőforrásaidat YAML-ban vezeted, neked kell felvenned: `/vizallas/vizallas-card.js`, típusa `module`.
+
 <img src="images/balaton.png" alt="A Balaton vízállása a kártyán" width="420">
 
 ```yaml
