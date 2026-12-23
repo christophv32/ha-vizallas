@@ -16,7 +16,7 @@
       "no_station": "Válassz legalább egy vízmércét."
     },
     "abort": {
-      "cannot_connect": "Nem érhető el a www.vizugy.hu. Próbáld meg később.",
+      "cannot_connect": "Nem érhető el a vízügyi adatforrás. Próbáld meg később.",
       "single_instance_allowed": "Már be van állítva. Új mércét a Konfigurálás gombbal adhatsz hozzá."
     }
   },
@@ -36,7 +36,7 @@
       "no_station": "Válassz legalább egy vízmércét."
     },
     "abort": {
-      "cannot_connect": "Nem érhető el a www.vizugy.hu. Próbáld meg később."
+      "cannot_connect": "Nem érhető el a vízügyi adatforrás. Próbáld meg később."
     }
   },
   "entity": {

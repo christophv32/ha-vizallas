@@ -16,7 +16,7 @@
       "no_station": "Choose at least one gauge."
     },
     "abort": {
-      "cannot_connect": "www.vizugy.hu cannot be reached. Try again later.",
+      "cannot_connect": "The water level feed cannot be reached. Try again later.",
       "single_instance_allowed": "Already configured. Use Configure to add more gauges."
     }
   },
@@ -36,7 +36,7 @@
       "no_station": "Choose at least one gauge."
     },
     "abort": {
-      "cannot_connect": "www.vizugy.hu cannot be reached. Try again later."
+      "cannot_connect": "The water level feed cannot be reached. Try again later."
     }
   },
   "entity": {
