@@ -1,0 +1,64 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Water level",
+        "description": "Choose the gauges you want to follow.",
+        "data": {
+          "stations": "Gauges"
+        },
+        "data_description": {
+          "stations": "Start typing the name of a river, lake or town. You can choose more than one."
+        }
+      }
+    },
+    "error": {
+      "no_station": "Choose at least one gauge."
+    },
+    "abort": {
+      "cannot_connect": "data.vizugy.hu cannot be reached. Try again later.",
+      "single_instance_allowed": "Already configured. Use Configure to add more gauges."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Gauges",
+        "data": {
+          "stations": "Gauges"
+        },
+        "data_description": {
+          "stations": "Start typing the name of a river, lake or town. You can choose more than one."
+        }
+      }
+    },
+    "error": {
+      "no_station": "Choose at least one gauge."
+    },
+    "abort": {
+      "cannot_connect": "data.vizugy.hu cannot be reached. Try again later."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "level": {
+        "name": "Water level"
+      },
+      "temperature": {
+        "name": "Water temperature"
+      },
+      "discharge": {
+        "name": "Discharge"
+      }
+    },
+    "binary_sensor": {
+      "flood": {
+        "name": "Flood alert",
+        "state": {
+          "on": "Above alert level",
+          "off": "None"
+        }
+      }
+    }
+  }
+}

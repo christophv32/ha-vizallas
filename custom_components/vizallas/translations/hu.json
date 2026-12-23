@@ -1,0 +1,64 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Vízállás",
+        "description": "Válaszd ki, melyik vízmércéket szeretnéd követni.",
+        "data": {
+          "stations": "Vízmércék"
+        },
+        "data_description": {
+          "stations": "Kezdd el beírni a folyó, tó vagy település nevét. Többet is választhatsz."
+        }
+      }
+    },
+    "error": {
+      "no_station": "Válassz legalább egy vízmércét."
+    },
+    "abort": {
+      "cannot_connect": "Nem érhető el a data.vizugy.hu. Próbáld meg később.",
+      "single_instance_allowed": "Már be van állítva. Új mércét a Konfigurálás gombbal adhatsz hozzá."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Vízmércék",
+        "data": {
+          "stations": "Vízmércék"
+        },
+        "data_description": {
+          "stations": "Kezdd el beírni a folyó, tó vagy település nevét. Többet is választhatsz."
+        }
+      }
+    },
+    "error": {
+      "no_station": "Válassz legalább egy vízmércét."
+    },
+    "abort": {
+      "cannot_connect": "Nem érhető el a data.vizugy.hu. Próbáld meg később."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "level": {
+        "name": "Vízállás"
+      },
+      "temperature": {
+        "name": "Vízhőmérséklet"
+      },
+      "discharge": {
+        "name": "Vízhozam"
+      }
+    },
+    "binary_sensor": {
+      "flood": {
+        "name": "Árvízi készültség",
+        "state": {
+          "on": "Készültségi szint felett",
+          "off": "Nincs"
+        }
+      }
+    }
+  }
+}
