@@ -12,12 +12,14 @@ import html
 import re
 import ssl
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import aiohttp
 
 from .certs import feed_ssl_context
 
 FEED_URL = "https://www.vizugy.hu/rss/?type=1"
+_LOCAL = ZoneInfo("Europe/Budapest")
 _TIMEOUT = aiohttp.ClientTimeout(total=60)
 _ITEM = re.compile(r"<item>(.*?)</item>", re.S)
 _TITLE = re.compile(r"<title>(.*?):\s*(-?\d+)\s*cm\s*-\s*LNV:\s*(-?\d*)\s*cm\s*</title>", re.S)
@@ -39,7 +41,8 @@ def parse_feed(text: str, now: datetime) -> dict[str, dict[str, Any]]:
         if not title or not date:
             continue  # a gauge without a value
         try:
-            when = parsedate_to_datetime(date[1].strip())
+            # Hungarian local time, but the offset written after it is sometimes wrong (+0300)
+            when = parsedate_to_datetime(date[1].strip()).replace(tzinfo=_LOCAL)
         except ValueError:
             continue
         if when > now + timedelta(hours=1):
