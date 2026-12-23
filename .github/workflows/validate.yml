@@ -42,4 +42,4 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install aiohttp
-      - run: python tests/live.py
+      - run: python -m tests.live
