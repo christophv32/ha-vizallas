@@ -5,6 +5,7 @@ const ARROW = { arad: "mdi:arrow-top-right", apad: "mdi:arrow-bottom-right", sta
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const num = (v, d = 0) => Number(v).toLocaleString("hu-HU", { maximumFractionDigits: d });
 const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "±") + num(Math.abs(v), 1);
+const cm = (v) => (v == null ? "" : `${num(v)} cm`);
 const W = 440, H = 190;
 
 class VizallasCard extends HTMLElement {
@@ -47,7 +48,7 @@ class VizallasCard extends HTMLElement {
     const rest = this._config.list ? items.filter((i) => items.length > 1) : [];
     root.innerHTML = `<style>${CSS}</style><ha-card>${this._hero(main)}
       ${rest.length ? `<div class="list">${rest.map((i) => this._row(i, i === main)).join("")}</div>` : ""}
-      <div class="src">Forrás: OVF, data.vizugy.hu · tájékoztató adat</div></ha-card>`;
+      <div class="src">Forrás: <a href="https://www.vizugy.hu" target="_blank" rel="noreferrer">www.vizugy.hu</a> (OVF) · tájékoztató adat</div></ha-card>`;
     root.querySelectorAll("[data-id]").forEach((r) => r.addEventListener("click", () => { this._sel = r.dataset.id; this.hass = this._hass; }));
     root.querySelector(".level").addEventListener("click", () => {
       const e = new Event("hass-more-info", { bubbles: true, composed: true }); e.detail = { entityId: main.id }; this.dispatchEvent(e);
@@ -58,12 +59,15 @@ class VizallasCard extends HTMLElement {
     const vals = i.elozmeny.map((p) => p[1]); const lo = Math.min(...vals), hi = Math.max(...vals);
     // a quiet lake should look quiet: at least 60 cm of range
     const span = Math.max(60, hi - lo) * 1.05, mid = (lo + hi) / 2;
-    const t0 = i.elozmeny[0][0], t1 = Math.max(i.elozmeny.at(-1)[0], t0 + 1);
+    const t1 = i.elozmeny.at(-1)[0], t0 = Math.min(i.elozmeny[0][0], t1 - 86400);
     return { x: (t, w) => (t - t0) / (t1 - t0) * w, y: (v) => top + (mid + span / 2 - v) / span * (h - top - bottom), t0, t1 };
   }
 
+  /* the first days: the history is still being collected, continue the first level to the left */
+  _points(i, t0) { const e = i.elozmeny; return e[0][0] > t0 ? [[t0, e[0][1]], ...e] : e; }
+
   _hero(i) {
-    const s = this._scale(i, H, 88, 34); const pts = i.elozmeny.map((p) => `${s.x(p[0], W).toFixed(1)} ${s.y(p[1]).toFixed(1)}`);
+    const s = this._scale(i, H, 88, 34); const pts = this._points(i, s.t0).map((p) => `${s.x(p[0], W).toFixed(1)} ${s.y(p[1]).toFixed(1)}`);
     const line = `M${pts.join("L")}`; const area = `${line}L${W} ${H}L0 ${H}Z`;
     const c = GRADE[i.fokozat]; const days = [];
     const d = new Date(s.t0 * 1000); d.setHours(24, 0, 0, 0);
@@ -75,7 +79,7 @@ class VizallasCard extends HTMLElement {
     const wave = (k, o) => `<path class="wave w${k}" d="M-80 0${"q20 -9 40 0t40 0".repeat(8)}V200H-80Z" fill="#fff" opacity="${o}"/>`;
     const y = s.y(i.v), uid = `v${Math.random().toString(36).slice(2, 7)}`;
     const note = i.fokozat ? `<span class="badge">${["I", "II", "III"][i.fokozat - 1]}. fokú szint felett</span>`
-      : i.kovetkezo_fok != null ? `${num(i.kovetkezo_fok - i.v)} cm-re az I. foktól` : i.homerseklet != null ? `a víz ${num(i.homerseklet, 1)} °C` : "";
+      : i.kovetkezo_fok != null ? `${num(i.kovetkezo_fok - i.v)} cm-re az I. foktól` : "";
     return `<div class="hero g${i.fokozat} ${this._config.animate ? "" : "still"}">
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><clipPath id="${uid}"><path d="${area}"/></clipPath>
         <linearGradient id="${uid}g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="#0b3c6b"/></linearGradient></defs>
@@ -84,9 +88,11 @@ class VizallasCard extends HTMLElement {
       <div class="top"><div><div class="w">${esc(this._config.title || i.viz)}</div><div class="n">${esc(i.allomas)}</div></div>
         <button class="level"><b>${num(i.v)}</b> cm<div class="ch"><ha-icon icon="${ARROW[i.irany] || "mdi:minus"}"></ha-icon>${i.valtozas_24h == null ? "" : `${signed(i.valtozas_24h)} cm / nap`}</div></button></div>
       <div class="note">${note}</div>${this._config.staff ? this._staff(i) : ""}</div>
-      <div class="facts">${[["mdi:thermometer-water", i.homerseklet, " °C", 1, "a víz hőfoka"], ["mdi:waves-arrow-right", i.vizhozam, " m³/s", 0, "vízhozam"], ["mdi:arrow-collapse-up", i.lnv, " cm", 0, "rekord magas"], ["mdi:arrow-collapse-down", i.lkv, " cm", 0, "rekord alacsony"]]
-        .filter((f) => f[1] != null).map((f) => `<div><b>${num(f[1], f[3])}${f[2]}</b><span>${f[4]}</span></div>`).join("")}</div>`;
+      <div class="facts">${[[this._time(i.mert), "mérés ideje"], [cm(i.fokok[0]), "I. fok"], [cm(i.lnv), "rekord magas"], [cm(i.lkv), "rekord alacsony"]]
+        .filter((f) => f[0]).map((f) => `<div><b>${f[0]}</b><span>${f[1]}</span></div>`).join("")}</div>`;
   }
+
+  _time(iso) { const d = new Date(iso), n = new Date(); const t = d.toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === n.toDateString() ? t : `${d.getMonth() + 1}.${d.getDate()}. ${t}`; }
 
   /* The whole range of the gauge, from the record low to the record high */
   _staff(i) {
@@ -98,9 +104,9 @@ class VizallasCard extends HTMLElement {
   }
 
   _row(i, on) {
-    const s = this._scale(i, 30, 3, 3); const line = i.elozmeny.map((p) => `${s.x(p[0], 90).toFixed(1)} ${s.y(p[1]).toFixed(1)}`).join("L");
+    const s = this._scale(i, 30, 3, 3); const line = this._points(i, s.t0).map((p) => `${s.x(p[0], 90).toFixed(1)} ${s.y(p[1]).toFixed(1)}`).join("L");
     return `<div class="row ${on ? "on" : ""}" data-id="${i.id}"><span class="dot" style="background:${GRADE[i.fokozat]}"></span>
-      <div class="rn"><b>${esc(i.allomas)}</b>${(i.allomas || "").toLowerCase().includes((i.viz || "").toLowerCase()) ? "" : `<span>${esc(i.viz)}</span>`}</div>
+      <div class="rn"><b>${esc(i.allomas)}</b>${(!i.viz || i.allomas.toLowerCase().split(/[\s,]+/).includes(i.viz.toLowerCase())) ? "" : `<span>${esc(i.viz)}</span>`}</div>
       <svg viewBox="0 0 90 30" class="sp"><path d="M${line}" fill="none" stroke="${GRADE[i.fokozat]}" stroke-width="2" stroke-linejoin="round"/></svg>
       <div class="rv"><b>${num(i.v)} cm</b><span>${i.valtozas_24h == null ? "" : `${signed(i.valtozas_24h)} cm`}</span></div>
       <ha-icon icon="${ARROW[i.irany] || "mdi:minus"}"></ha-icon></div>`;
@@ -137,7 +143,7 @@ ha-card{overflow:hidden}
 .dot{width:9px;height:9px;border-radius:50%;flex:none}
 .rn{flex:1;min-width:0}.rn b{display:block;color:var(--primary-text-color);font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rn span,.rv span{font-size:12px}
 .sp{width:84px;height:28px;flex:none}.rv{text-align:right;min-width:62px}.rv b{display:block;color:var(--primary-text-color);font-size:14.5px}
-.src{padding:4px 16px 10px;font-size:10.5px;color:var(--secondary-text-color);opacity:.8}
+.src a{color:inherit}.src{padding:4px 16px 10px;font-size:10.5px;color:var(--secondary-text-color);opacity:.8}
 `;
 
 // Home Assistant swaps the element registry while it starts, so register once more afterwards.
