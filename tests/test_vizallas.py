@@ -1,6 +1,7 @@
 """Feed, model, config flow, entities, alert event."""
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant import config_entries
@@ -17,16 +18,21 @@ NOW = datetime(2027, 3, 1, 8, 0, tzinfo=timezone.utc)
 BUDAPEST, BALATON, BROOK = "Budapest|891", "Balaton átlag|155", "Mintafalva, híd &amp; zsilip|200"
 
 
-def feed(when=NOW, **levels):
+def stamp(when, offset="+0100"):
+    """Hungarian wall time with the offset that the feed happens to write after it."""
+    return format_datetime(when.astimezone(ZoneInfo("Europe/Budapest")))[:-5] + offset
+
+
+def feed(when=NOW, offset="+0100", **levels):
     values = {BUDAPEST: 589, BALATON: 41, BROOK: -5, "Zalaegerszeg|417": 24, "Zalaegerszeg|500": 99, "Mérő|0": 7, **levels}
     items = "".join(
         f"<item>\t<title>{k.split('|')[0]}: {v} cm - LNV: {k.split('|')[1]} cm</title><link>http://www.vizugy.hu</link>"
-        f"<pubDate>{format_datetime(when)}</pubDate><description>{v} cm</description></item>"
+        f"<pubDate>{stamp(when, offset)}</pubDate><description>{v} cm</description></item>"
         for k, v in values.items()
     )
     return (
         "<rss><channel><title>Vízügyi honlap - Fontosabb vízmércék vízállásai</title>"
-        f"{items}<item><title>Üres:  cm - LNV: 909 cm</title><pubDate>{format_datetime(when)}</pubDate></item></channel></rss>"
+        f"{items}<item><title>Üres:  cm - LNV: 909 cm</title><pubDate>{stamp(when, offset)}</pubDate></item></channel></rss>"
     )
 
 
@@ -40,6 +46,7 @@ def test_feed():
     assert data[BUDAPEST]["szint"] == 589 and data[BUDAPEST]["ido"] == NOW
     assert data["Mintafalva, híd & zsilip|200"]["szint"] == -5
     assert data["Mérő|0"]["lnv"] is None
+    assert parse_feed(feed(offset="+0300"), NOW)[BUDAPEST]["ido"] == NOW
     assert len(data) == 6  # the empty one is left out, the two of the same name are both there
     one_digit = "<item><title>Vác: 98 cm - LNV: 804 cm</title><pubDate>Mon, 01 Mar 2027 9:00:00 +0100</pubDate></item>"
     assert parse_feed(one_digit, NOW)["Vác|804"]["ido"] == NOW
