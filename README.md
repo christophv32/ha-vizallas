@@ -1,2 +1,125 @@
-# ha-vizallas
-Vízállás Home Assistanthoz: Duna, Tisza, Balaton és a többi magyar vízmérce, árvízi értesítéssel
+# Vízállás – Home Assistant integráció
+
+[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
+[![Validate](https://github.com/christophv32/ha-vizallas/actions/workflows/validate.yml/badge.svg)](https://github.com/christophv32/ha-vizallas/actions/workflows/validate.yml)
+
+A **Duna, a Tisza, a Balaton** és a többi magyar folyó, patak és tó vízállása a Home Assistantben, **árvízi értesítéssel**. Az adatokat az Országos Vízügyi Főigazgatóság nyílt adatszolgáltatása adja, regisztráció nélkül. A kártya vele együtt települ.
+
+<p>
+  <img src="images/kartya.png" alt="A Duna vízállása Budapestnél, alatta a többi mérce" width="44%">
+  <img src="images/arviz.png" alt="Ugyanez I. fokú készültségi szint felett" width="44%">
+</p>
+
+*(Balra valódi mérések. Jobbra szemléltetés: így néz ki, ha a víz eléri az I. fokú szintet.)*
+
+> ⚠️ **Nem hivatalos integráció, és nem riasztórendszer.** Az adatok élő, ellenőrizetlen mérések, tájékoztató jellegűek. Árvíz idején a vízügyi igazgatóság, a katasztrófavédelem és az önkormányzat közléseit kövesd.
+
+## Mit mutat?
+
+- Az **aktuális vízállást**, a napi változást, és hogy a víz árad vagy apad.
+- Az **elmúlt 7 napot**: a kártyán maga a víz a grafikon.
+- Mennyi van még az **I. fokú árvízvédelmi készültségi szintig**, és ha elérte, melyik foknál jár.
+- A mérce teljes tartományát a valaha mért legkisebb és legnagyobb vízállás között.
+- Ahol mérik, a **víz hőmérsékletét** és a **vízhozamot** is.
+
+## Telepítés
+
+1. HACS → jobb felső ⋮ → **Egyéni tárolók** (Custom repositories) → `https://github.com/christophv32/ha-vizallas`, típus: **Integration**.
+2. Keresd meg a **Vízállás**-t, telepítsd, és indítsd újra a Home Assistantet.
+3. **Beállítások → Eszközök és szolgáltatások → Integráció hozzáadása → Vízállás**
+
+HACS nélkül: másold a `custom_components/vizallas` mappát a `config/custom_components/` mappába, majd indítsd újra.
+
+## Beállítás
+
+Kezdd el beírni a folyó, a tó vagy a település nevét, és válaszd ki a mércéket. Többet is választhatsz, később a **Konfigurálás** gombbal bővítheted vagy szűkítheted a listát.
+
+<img src="images/beallitas.png" alt="A vízmércék kiválasztása" width="480">
+
+| Hol? | Ezeket érdemes |
+| --- | --- |
+| Duna | Komárom, Esztergom, Nagymaros, Vác, Budapest, Paks, Baja, Mohács |
+| Tisza | Záhony, Tokaj, Szolnok, Csongrád, Szeged |
+| Balaton | **Balaton átlag** (naponta egyszer), Siófok (negyedóránként, a szél miatt ingadozik) |
+| Máshol | Rába, Körösök, Zala, Ipoly, Sajó, Zagyva és még sok kisebb víz |
+
+A listában minden felszíni vízmérce benne van, de nem mindegyik küld friss adatot. Ha egy mérce szenzora „Nem elérhető”, válassz egy közelit.
+
+## Kártya
+
+Irányítópult → szerkesztés → **Kártya hozzáadása → Vízállás**. Magától megtalálja a mércéidet. A lista egyik sorára koppintva az a mérce kerül a nagy képre. Amelyik készültségi szint felett jár, magától előre kerül.
+
+<img src="images/balaton.png" alt="A Balaton vízállása a kártyán" width="420">
+
+```yaml
+type: custom:vizallas-card
+title: Duna              # nem kötelező, a víz neve helyett
+entities:                # nem kötelező, alapból mind
+  - sensor.duna_budapest_vizallas
+staff: true              # vízmérce a kép szélén
+list: true               # lista a mércékről
+animate: true            # mozgó hullámok
+```
+
+## Árvízi értesítés
+
+Ha egy mérce átlép egy készültségi szintet felfelé vagy lefelé, `vizallas_keszultseg` esemény jön:
+
+```yaml
+alias: Árvízi értesítés
+triggers:
+  - trigger: event
+    event_type: vizallas_keszultseg
+actions:
+  - action: notify.mobile_app_telefonod
+    data:
+      title: >-
+        {% set v = trigger.event.data %}
+        {{ '🌊 Árvízi szint: ' if v.emelkedett else '✅ Csökkent: ' }}{{ v.nev }}
+      message: >-
+        {% set v = trigger.event.data %}
+        {{ v.szint | round }} cm, készültségi szint: {{ v.uj_szoveg }}
+mode: queued
+```
+
+Az eseményben: `nev`, `allomas`, `viz`, `szint`, `valtozas_24h`, `irany` (`arad`, `apad`, `stagnal`), `regi`, `uj` (0–3), `uj_szoveg`, `emelkedett`.
+
+**Saját szint** (például a stég, a pince vagy a horgászhely miatt):
+
+```yaml
+alias: Magas a Duna
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.duna_budapest_vizallas
+    above: 450
+actions:
+  - action: notify.mobile_app_telefonod
+    data:
+      message: "A Duna {{ states('sensor.duna_budapest_vizallas') | round }} cm Budapestnél."
+```
+
+## Entitások
+
+Mércénként egy eszköz jön létre:
+
+| Entitás | Tartalom |
+| --- | --- |
+| Vízállás | cm, attribútumban: napi változás, irány, fokozat, a következő fok, rekordok, 7 napos előzmény |
+| Árvízi készültség | be, ha a víz az I. fokú szinten vagy felette van (csak ahol van megállapított szint) |
+| Vízhőmérséklet, Vízhozam | csak ahol mérik |
+
+## Tudnivalók
+
+- A vízállás a **mérce nullpontjától** mért érték, nem a meder mélysége. Ezért lehet negatív is, és ezért nem hasonlítható össze két település száma.
+- A fokozatot az integráció a **mért szintből számolja**. A készültséget ténylegesen a vízügyi igazgatóság rendeli el, és ez eltérhet ettől.
+- Hogy egy szint körül ingadozó víz ne küldjön óránként üzenetet, a fokozat csak akkor csökken, ha a víz legalább 5 cm-rel a szint alá ment.
+- A Balatonnál és a tavaknál nincs ilyen árvízi szint, ott csak a vízállás és a változás látszik.
+- Félóránként frissül. A folyók többségén óránként van új mérés.
+
+## Adatforrás
+
+**Országos Vízügyi Főigazgatóság**, [data.vizugy.hu](https://data.vizugy.hu). Az adatok a forrás feltüntetésével szabadon felhasználhatók. Az integráció nem küld ki semmit rólad, csak a kiválasztott mércék számát kérdezi le.
+
+## Licenc
+
+A kód [MIT](LICENSE) licencű.
