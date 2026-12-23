@@ -16,7 +16,7 @@
       "no_station": "Válassz legalább egy vízmércét."
     },
     "abort": {
-      "cannot_connect": "Nem érhető el a data.vizugy.hu. Próbáld meg később.",
+      "cannot_connect": "Nem érhető el a www.vizugy.hu. Próbáld meg később.",
       "single_instance_allowed": "Már be van állítva. Új mércét a Konfigurálás gombbal adhatsz hozzá."
     }
   },
@@ -36,19 +36,13 @@
       "no_station": "Válassz legalább egy vízmércét."
     },
     "abort": {
-      "cannot_connect": "Nem érhető el a data.vizugy.hu. Próbáld meg később."
+      "cannot_connect": "Nem érhető el a www.vizugy.hu. Próbáld meg később."
     }
   },
   "entity": {
     "sensor": {
       "level": {
         "name": "Vízállás"
-      },
-      "temperature": {
-        "name": "Vízhőmérséklet"
-      },
-      "discharge": {
-        "name": "Vízhozam"
       }
     },
     "binary_sensor": {
