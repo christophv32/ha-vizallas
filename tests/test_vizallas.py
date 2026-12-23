@@ -1,6 +1,6 @@
-"""Model, config flow, entities, alert event."""
+"""Feed, model, config flow, entities, alert event."""
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from email.utils import format_datetime
 
 import pytest
 from homeassistant import config_entries
@@ -8,18 +8,26 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
-from custom_components.vizallas.api import LEVEL, SERIES_URL, STATIONS_URL, TEMPERATURE, TOKEN_URL, WaterApiError
+from custom_components.vizallas.api import FEED_URL, WaterApiError, parse_feed
 from custom_components.vizallas.const import CARD_URL, DOMAIN, EVENT_GRADE
 from custom_components.vizallas.model import evaluate, grade, sort_key, station_info, station_label
+from custom_components.vizallas.stations import STATIONS
 
 NOW = datetime(2027, 3, 1, 8, 0, tzinfo=timezone.utc)
-RAW = [
-    {"Tsz": 2888, "Nev": "Siófok", "MdrNev": "Balaton", "Fkm": 1, "KF1": None, "KF2": None, "KF3": None, "LKV": 16, "LNV": 161},
-    {"Tsz": 1026, "Nev": "Budapest", "MdrNev": "Duna  ", "Fkm": 1646.5, "KF1": 620, "KF2": 700, "KF3": 800, "LKV": -2, "LNV": 891},
-    {"Tsz": 142300, "Nev": "Balaton átlag", "MdrNev": "Balaton", "Fkm": 0, "KF1": None, "KF2": None, "KF3": None, "LKV": 23, "LNV": 155},
-    {"Tsz": 7, "Nev": "Mintafalva", "MdrNev": "Aranypatak", "Fkm": 3, "KF1": 100, "KF2": None, "KF3": None, "LKV": 0, "LNV": 200},
-]
-DUNA = station_info(RAW[1])
+BUDAPEST, BALATON, BROOK = "Budapest|891", "Balaton átlag|155", "Mintafalva, híd &amp; zsilip|200"
+
+
+def feed(when=NOW, **levels):
+    values = {BUDAPEST: 589, BALATON: 41, BROOK: -5, "Zalaegerszeg|417": 24, "Zalaegerszeg|500": 99, "Mérő|0": 7, **levels}
+    items = "".join(
+        f"<item>\t<title>{k.split('|')[0]}: {v} cm - LNV: {k.split('|')[1]} cm</title><link>http://www.vizugy.hu</link>"
+        f"<pubDate>{format_datetime(when)}</pubDate><description>{v} cm</description></item>"
+        for k, v in values.items()
+    )
+    return (
+        "<rss><channel><title>Vízügyi honlap - Fontosabb vízmércék vízállásai</title>"
+        f"{items}<item><title>Üres:  cm - LNV: 909 cm</title><pubDate>{format_datetime(when)}</pubDate></item></channel></rss>"
+    )
 
 
 def hours(*values, end=NOW):
@@ -27,9 +35,33 @@ def hours(*values, end=NOW):
     return [(end - timedelta(hours=len(values) - 1 - n), float(v)) for n, v in enumerate(values)]
 
 
+def test_feed():
+    data = parse_feed(feed(), NOW)
+    assert data[BUDAPEST]["szint"] == 589 and data[BUDAPEST]["ido"] == NOW
+    assert data["Mintafalva, híd & zsilip|200"]["szint"] == -5
+    assert data["Mérő|0"]["lnv"] is None
+    assert len(data) == 6  # the empty one is left out, the two of the same name are both there
+    one_digit = "<item><title>Vác: 98 cm - LNV: 804 cm</title><pubDate>Mon, 01 Mar 2027 9:00:00 +0100</pubDate></item>"
+    assert parse_feed(one_digit, NOW)["Vác|804"]["ido"] == NOW
+    with pytest.raises(WaterApiError):
+        parse_feed("<html>", NOW)
+
+
+def test_station_table():
+    assert STATIONS[("Budapest", 891)] == {"viz": "Duna", "fkm": 1646.5, "fokok": [620, 700, 800], "lkv": -2}
+    for (name, high), s in STATIONS.items():
+        limits = [k for k in s["fokok"] if k is not None]
+        assert limits == sorted(limits) and len(limits) in (0, 3), name
+        assert s["lkv"] < high, name
+
+
 def test_labels_and_order():
-    infos = sorted(map(station_info, RAW), key=sort_key)
-    assert [station_label(i) for i in infos] == ["Duna – Budapest (1646,5 fkm)", "Balaton – Siófok", "Balaton átlag", "Aranypatak – Mintafalva (3 fkm)"]
+    data = parse_feed(feed(), NOW)
+    infos = sorted((station_info(k, r) for k, r in data.items()), key=sort_key)
+    assert [station_label(i) for i in infos] == [
+        "Duna – Budapest (1646,5 fkm)", "Balaton átlag", "Zala – Zalaegerszeg (78,3 fkm)",
+        "Mintafalva, híd & zsilip", "Mérő", "Zalaegerszeg",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -42,96 +74,97 @@ def test_grade(level, previous, expected):
 
 
 def test_evaluate():
-    r = evaluate(DUNA, hours(*range(200, 230)))
+    info = station_info(BUDAPEST, {"nev": "Budapest", "lnv": 891})
+    r = evaluate(info, hours(*range(200, 230)))
     assert (r["szint"], r["valtozas_24h"], r["irany"], r["fokozat"], r["kovetkezo_fok"]) == (229, 24, "arad", 0, 620)
     assert len(r["elozmeny"]) == 30
-    assert evaluate(DUNA, hours(*range(230, 200, -1)))["irany"] == "apad"
-    assert evaluate(DUNA, []) is None
-    alone = evaluate(DUNA, hours(200))
+    assert evaluate(info, hours(*range(230, 200, -1)))["irany"] == "apad"
+    assert evaluate(info, []) is None
+    alone = evaluate(info, hours(200))
     assert alone["valtozas_24h"] is None and alone["irany"] is None
 
 
-def test_evaluate_daily_and_quarter_hourly():
-    lake = station_info(RAW[2])
+def test_evaluate_daily():
+    lake = station_info(BALATON, {"nev": "Balaton átlag", "lnv": 155})
     daily = [(NOW - timedelta(days=d), 40.0 + (d == 0)) for d in range(6, -1, -1)]
     r = evaluate(lake, daily)
     assert (r["valtozas_24h"], r["irany"]) == (1, "stagnal")
-    quarter = [(NOW - timedelta(minutes=15 * n), 43.0) for n in range(200, -1, -1)]
-    assert len(evaluate(lake, quarter)["elozmeny"]) <= 52
 
 
-@pytest.fixture
-def service(aioclient_mock, freezer):
-    """The three addresses of the service with changeable data."""
-    freezer.move_to(NOW)
-    data = {"levels": {1026: hours(*range(560, 590)), 142300: hours(40, 41)}, "temp": {1026: hours(4.1)}}
-
-    async def series(method, url, body):
-        from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
-
-        source = {LEVEL: data["levels"], TEMPERATURE: data["temp"]}.get(body["adatFajtaKod"], {})
-        return AiohttpClientMockResponse(
-            method, url,
-            json=[
-                {"ItemId": i, "TsItemList": [{"UTCTime": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "Adat": v} for t, v in source.get(i, [])] + [{"UTCTime": "2027-03-01T07:59:00Z"}]}
-                for i in body["torzsszamList"]
-            ],
-        )
-
-    aioclient_mock.get(TOKEN_URL, json={"access_token": "x"})
-    aioclient_mock.get(STATIONS_URL, json=RAW)
-    aioclient_mock.post(SERIES_URL, side_effect=series)
-    return data
-
-
-async def setup(hass, *ids):
+async def setup(hass, *keys):
     flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
-    result = await hass.config_entries.flow.async_configure(flow["flow_id"], {"stations": list(ids)})
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], {"stations": list(keys)})
     await hass.async_block_till_done()
     return result
 
 
-async def test_entities(hass: HomeAssistant, service):
-    assert (await setup(hass, "1026", "142300"))["type"] is FlowResultType.CREATE_ENTRY
+async def later(hass, freezer, mock, delta=timedelta(minutes=61), **levels):
+    freezer.tick(delta)
+    mock.clear_requests()
+    mock.get(FEED_URL, text=feed(datetime.now(timezone.utc).replace(microsecond=0), **levels))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+async def test_entities_and_history(hass: HomeAssistant, aioclient_mock, freezer):
+    freezer.move_to(NOW)
+    aioclient_mock.get(FEED_URL, text=feed())
+    assert (await setup(hass, BUDAPEST, BALATON))["type"] is FlowResultType.CREATE_ENTRY
     state = hass.states.get("sensor.duna_budapest_water_level")
-    assert state.state == "589.0" and state.attributes["valtozas_24h"] == 24
-    assert "Országos Vízügyi Főigazgatóság" in state.attributes["attribution"]
-    assert hass.states.get("sensor.duna_budapest_water_temperature").state == "4.1"
+    assert state.state == "589.0" and state.attributes["valtozas_24h"] is None
+    assert "www.vizugy.hu" in state.attributes["attribution"]
     assert hass.states.get("binary_sensor.duna_budapest_flood_alert").state == "off"
-    assert hass.states.get("sensor.balaton_atlag_water_level").state == "41.0"
     assert hass.states.get("binary_sensor.balaton_atlag_flood_alert") is None
+    for n in range(24):
+        await later(hass, freezer, aioclient_mock, **{BUDAPEST: 590 + n})
+    state = hass.states.get("sensor.duna_budapest_water_level")
+    assert (state.state, state.attributes["valtozas_24h"], state.attributes["irany"]) == ("613.0", 24, "arad")
+    assert len(state.attributes["elozmeny"]) == 25
 
 
-async def test_alert_event(hass: HomeAssistant, service, freezer):
+async def test_alert_event(hass: HomeAssistant, aioclient_mock, freezer):
+    freezer.move_to(NOW)
+    aioclient_mock.get(FEED_URL, text=feed())
     events = []
     hass.bus.async_listen(EVENT_GRADE, callback(lambda e: events.append(e.data)))
-    await setup(hass, "1026")
+    await setup(hass, BUDAPEST)
     assert events == []
     for value in (625, 618, 610):
-        freezer.tick(timedelta(minutes=31))
-        service["levels"][1026] = service["levels"][1026] + [(datetime.now(timezone.utc), float(value))]
-        async_fire_time_changed(hass)
-        await hass.async_block_till_done()
+        await later(hass, freezer, aioclient_mock, **{BUDAPEST: value})
     assert [(e["regi"], e["uj"], e["emelkedett"], e["szint"]) for e in events] == [(0, 1, True, 625), (1, 0, False, 610)]
     assert events[0]["nev"] == "Duna – Budapest"
 
 
-async def test_service_down(hass: HomeAssistant, freezer):
-    with patch("custom_components.vizallas.config_flow.WaterApi.stations", side_effect=WaterApiError("x")):
-        flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+async def test_stopped_gauge_is_unavailable(hass: HomeAssistant, aioclient_mock, freezer):
+    freezer.move_to(NOW)
+    aioclient_mock.get(FEED_URL, text=feed())
+    await setup(hass, BUDAPEST)
+    freezer.tick(timedelta(hours=27))  # the feed still shows yesterday's reading
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.duna_budapest_water_level").state == "unavailable"
+
+
+async def test_service_down(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.get(FEED_URL, status=503)
+    flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     assert flow["type"] is FlowResultType.ABORT and flow["reason"] == "cannot_connect"
 
 
-async def test_options_remove_station(hass: HomeAssistant, service):
-    await setup(hass, "1026", "142300")
+async def test_options_remove_station(hass: HomeAssistant, aioclient_mock, freezer):
+    freezer.move_to(NOW)
+    aioclient_mock.get(FEED_URL, text=feed())
+    await setup(hass, BUDAPEST, BALATON)
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     flow = await hass.config_entries.options.async_init(entry.entry_id)
-    await hass.config_entries.options.async_configure(flow["flow_id"], {"stations": ["142300"]})
+    await hass.config_entries.options.async_configure(flow["flow_id"], {"stations": [BALATON]})
     await hass.async_block_till_done()
     assert hass.states.get("sensor.duna_budapest_water_level") is None
     assert hass.states.get("sensor.balaton_atlag_water_level").state == "41.0"
 
 
-async def test_card_served(hass: HomeAssistant, hass_client, service):
-    await setup(hass, "1026")
+async def test_card_served(hass: HomeAssistant, hass_client, aioclient_mock, freezer):
+    freezer.move_to(NOW)
+    aioclient_mock.get(FEED_URL, text=feed())
+    await setup(hass, BUDAPEST)
     assert (await (await hass_client()).get(CARD_URL)).status == 200

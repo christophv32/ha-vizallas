@@ -1,26 +1,29 @@
-"""Reads the real service once: python tests/live.py"""
+"""Reads the real feed once: python -m tests.live"""
 import asyncio
-import importlib.util
+from datetime import datetime, timezone
+import importlib
 from pathlib import Path
+import sys
+import types
 
 import aiohttp
 
-spec = importlib.util.spec_from_file_location("api", Path(__file__).parents[1] / "custom_components/vizallas/api.py")
-api = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(api)
+# without the package's __init__, which needs Home Assistant
+package = types.ModuleType("water")
+package.__path__ = [str(Path(__file__).parents[1] / "custom_components/vizallas")]
+sys.modules["water"] = package
+api = importlib.import_module("water.api")
+stations = importlib.import_module("water.stations")
 
 
 async def main():
-    # the same User-Agent that Home Assistant sends
-    async with aiohttp.ClientSession(headers={"User-Agent": "HomeAssistant/2026.12.0 aiohttp/3 Python/3.13"}) as session:
-        for url in (api.TOKEN_URL, "https://data.vizugy.hu/", api.STATIONS_URL):
-            async with session.get(url) as resp:
-                print(resp.status, url, dict(resp.headers), (await resp.text())[:400].replace("\n", " "))
-        client = api.WaterApi(session)
-        print("stations:", len(await client.stations()))
-        for kind in (api.LEVEL, api.TEMPERATURE, api.DISCHARGE):
-            data = await client.series([1026, 2275, 142300], kind, 2)
-            print(kind, {k: (len(v), v[-1] if v else None) for k, v in data.items()})
+    async with aiohttp.ClientSession() as session:
+        feed = await api.fetch_feed(session, datetime.now(timezone.utc))
+    print("gauges:", len(feed))
+    for key in ("Budapest|891", "Szeged|1009", "Balaton átlag|155"):
+        print(key, feed[key]["szint"], feed[key]["ido"])
+    missing = [f"{n}|{h}" for n, h in stations.STATIONS if f"{n}|{h}" not in feed]
+    print("known gauges missing from the feed:", missing)
 
 
 asyncio.run(main())
