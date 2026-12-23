@@ -11,7 +11,11 @@ spec.loader.exec_module(api)
 
 
 async def main():
-    async with aiohttp.ClientSession() as session:
+    # the same User-Agent that Home Assistant sends
+    async with aiohttp.ClientSession(headers={"User-Agent": "HomeAssistant/2026.12.0 aiohttp/3 Python/3.13"}) as session:
+        for url in (api.TOKEN_URL, "https://data.vizugy.hu/", api.STATIONS_URL):
+            async with session.get(url) as resp:
+                print(resp.status, url, dict(resp.headers), (await resp.text())[:400].replace("\n", " "))
         client = api.WaterApi(session)
         print("stations:", len(await client.stations()))
         for kind in (api.LEVEL, api.TEMPERATURE, api.DISCHARGE):
