@@ -1,0 +1,14 @@
+{
+  "domain": "vizallas",
+  "name": "Vízállás",
+  "codeowners": ["@christophv32"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http"],
+  "documentation": "https://github.com/christophv32/ha-vizallas",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/christophv32/ha-vizallas/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

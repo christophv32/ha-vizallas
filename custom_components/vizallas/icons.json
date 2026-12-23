@@ -1,0 +1,8 @@
+{
+  "entity": {
+    "sensor": {
+      "level": { "default": "mdi:waves" },
+      "discharge": { "default": "mdi:waves-arrow-right" }
+    }
+  }
+}
