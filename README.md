@@ -3,7 +3,7 @@
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![Validate](https://github.com/christophv32/ha-vizallas/actions/workflows/validate.yml/badge.svg)](https://github.com/christophv32/ha-vizallas/actions/workflows/validate.yml)
 
-A **Duna, a Tisza, a Balaton** és a többi magyar folyó, patak és tó vízállása a Home Assistantben, **árvízi értesítéssel**. Az adatokat az Országos Vízügyi Főigazgatóság nyílt adatszolgáltatása adja, regisztráció nélkül. A kártya vele együtt települ.
+A **Duna, a Tisza, a Balaton** és a többi magyar folyó, patak és tó vízállása a Home Assistantben, **árvízi értesítéssel**. Az adatok a [www.vizugy.hu](https://www.vizugy.hu) hivatalos vízállás RSS-csatornájából jönnek, regisztráció nélkül. A kártya vele együtt települ.
 
 <p>
   <img src="images/kartya.png" alt="A Duna vízállása Budapestnél, alatta a többi mérce" width="44%">
@@ -12,15 +12,14 @@ A **Duna, a Tisza, a Balaton** és a többi magyar folyó, patak és tó vízál
 
 *(Balra valódi mérések. Jobbra szemléltetés: így néz ki, ha a víz eléri az I. fokú szintet.)*
 
-> ⚠️ **Nem hivatalos integráció, és nem riasztórendszer.** Az adatok élő, ellenőrizetlen mérések, tájékoztató jellegűek. Árvíz idején a vízügyi igazgatóság, a katasztrófavédelem és az önkormányzat közléseit kövesd.
+> ⚠️ **Nem hivatalos integráció, és nem riasztórendszer.** Az adatok élő, ellenőrizetlen mérések, tájékoztató jellegűek, és késhetnek is. Árvíz idején a vízügyi igazgatóság, a katasztrófavédelem és az önkormányzat közléseit kövesd.
 
 ## Mit mutat?
 
 - Az **aktuális vízállást**, a napi változást, és hogy a víz árad vagy apad.
-- Az **elmúlt 7 napot**: a kártyán maga a víz a grafikon.
+- Az **elmúlt 7 napot**: a kártyán maga a víz a grafikon (a telepítéstől kezdve gyűlik).
 - Mennyi van még az **I. fokú árvízvédelmi készültségi szintig**, és ha elérte, melyik foknál jár.
 - A mérce teljes tartományát a valaha mért legkisebb és legnagyobb vízállás között.
-- Ahol mérik, a **víz hőmérsékletét** és a **vízhozamot** is.
 
 ## Telepítés
 
@@ -38,12 +37,12 @@ Kezdd el beírni a folyó, a tó vagy a település nevét, és válaszd ki a m�
 
 | Hol? | Ezeket érdemes |
 | --- | --- |
-| Duna | Komárom, Esztergom, Nagymaros, Vác, Budapest, Paks, Baja, Mohács |
+| Duna | Komárom, Esztergom, Nagymaros, Vác, Budapest, Paks, Baja, Duna Mohács |
 | Tisza | Záhony, Tokaj, Szolnok, Csongrád, Szeged |
 | Balaton | **Balaton átlag** (naponta egyszer), Siófok (negyedóránként, a szél miatt ingadozik) |
 | Máshol | Rába, Körösök, Zala, Ipoly, Sajó, Zagyva és még sok kisebb víz |
 
-A listában minden felszíni vízmérce benne van, de nem mindegyik küld friss adatot. Ha egy mérce szenzora „Nem elérhető”, válassz egy közelit.
+Nagyjából ezer mérce közül választhatsz. A fontosabbaknál (kb. 130) a készültségi szintek és a rekordok is benne vannak, a többinél a vízállás, a változás és a legmagasabb mért érték látszik. Ha egy mérce több mint egy napja nem küldött adatot, a szenzora „Nem elérhető” lesz.
 
 ## Kártya
 
@@ -106,7 +105,6 @@ Mércénként egy eszköz jön létre:
 | --- | --- |
 | Vízállás | cm, attribútumban: napi változás, irány, fokozat, a következő fok, rekordok, 7 napos előzmény |
 | Árvízi készültség | be, ha a víz az I. fokú szinten vagy felette van (csak ahol van megállapított szint) |
-| Vízhőmérséklet, Vízhozam | csak ahol mérik |
 
 ## Tudnivalók
 
@@ -115,10 +113,15 @@ Mércénként egy eszköz jön létre:
 - Hogy egy szint körül ingadozó víz ne küldjön óránként üzenetet, a fokozat csak akkor csökken, ha a víz legalább 5 cm-rel a szint alá ment.
 - A Balatonnál és a tavaknál nincs ilyen árvízi szint, ott csak a vízállás és a változás látszik.
 - Félóránként frissül. A folyók többségén óránként van új mérés.
+- A csatorna mindig csak a legutolsó mérést tartalmazza, ezért az **előzményt az integráció maga gyűjti**: a napi változás egy nap, a teljes heti grafikon egy hét után áll össze.
+- A készültségi szintek és a rekordok 2026 decemberi állapotot mutatnak.
 
 ## Adatforrás
 
-**Országos Vízügyi Főigazgatóság**, [data.vizugy.hu](https://data.vizugy.hu). Az adatok a forrás feltüntetésével szabadon felhasználhatók. Az integráció nem küld ki semmit rólad, csak a kiválasztott mércék számát kérdezi le.
+- **Vízállások:** Országos Vízügyi Főigazgatóság, [www.vizugy.hu](https://www.vizugy.hu), a „Fontosabb vízmércék vízállásai” [RSS-csatorna](https://www.vizugy.hu/rss/?type=1). A csatorna a forrás feltüntetésével és linkelésével használható, ezért a kártya alján ott a hivatkozás, kérlek hagyd is ott.
+- **Készültségi szintek, rekordok, folyamkilométerek:** OVF, [data.vizugy.hu](https://data.vizugy.hu), a forrás feltüntetésével szabadon felhasználható.
+
+Az integráció semmit nem küld ki rólad: a teljes csatornát tölti le, és a választott mércéket a saját Home Assistantedben keresi ki belőle.
 
 ## Licenc
 
