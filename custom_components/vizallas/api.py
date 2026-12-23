@@ -10,15 +10,21 @@ from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 import html
 import re
+import ssl
 from typing import Any
 
 import aiohttp
+
+from .certs import feed_ssl_context
 
 FEED_URL = "https://www.vizugy.hu/rss/?type=1"
 _TIMEOUT = aiohttp.ClientTimeout(total=60)
 _ITEM = re.compile(r"<item>(.*?)</item>", re.S)
 _TITLE = re.compile(r"<title>(.*?):\s*(-?\d+)\s*cm\s*-\s*LNV:\s*(-?\d*)\s*cm\s*</title>", re.S)
 _DATE = re.compile(r"<pubDate>(.*?)</pubDate>", re.S)
+
+
+_context: ssl.SSLContext | None = None
 
 
 class WaterApiError(Exception):
@@ -50,8 +56,11 @@ def parse_feed(text: str, now: datetime) -> dict[str, dict[str, Any]]:
 
 
 async def fetch_feed(session: aiohttp.ClientSession, now: datetime) -> dict[str, dict[str, Any]]:
+    global _context  # noqa: PLW0603 - built once, it reads the certificate store
+    if _context is None:
+        _context = await asyncio.get_running_loop().run_in_executor(None, feed_ssl_context)
     try:
-        async with session.get(FEED_URL, timeout=_TIMEOUT) as resp:
+        async with session.get(FEED_URL, timeout=_TIMEOUT, ssl=_context) as resp:
             resp.raise_for_status()
             text = (await resp.read()).decode("utf-8", errors="replace")
     except (aiohttp.ClientError, asyncio.TimeoutError) as err:
