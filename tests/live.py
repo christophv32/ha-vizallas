@@ -26,4 +26,22 @@ async def main():
     print("known gauges missing from the feed:", missing)
 
 
+def chain():
+    """Which intermediate certificate does the server leave out?"""
+    import re
+    import subprocess
+    import urllib.request
+
+    run = lambda *a, i=None: subprocess.run(a, input=i, capture_output=True).stdout
+    raw = run("openssl", "s_client", "-connect", "www.vizugy.hu:443", "-servername", "www.vizugy.hu", "-showcerts", i=b"")
+    print(re.sub(r"-----BEGIN.*?-----END CERTIFICATE-----", "[cert]", raw.decode(), flags=re.S)[:1500])
+    cert = re.search(rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", raw, re.S)[0]
+    for url in re.findall(r"CA Issuers - URI:(\S+)", run("openssl", "x509", "-noout", "-text", i=cert).decode()):
+        data = urllib.request.urlopen(url, timeout=30).read()
+        form = "PEM" if b"BEGIN" in data else "DER"
+        print(url)
+        print(run("openssl", "x509", "-inform", form, "-subject", "-issuer", "-dates", "-fingerprint", "-sha256", i=data).decode())
+
+
+chain()
 asyncio.run(main())
