@@ -5,6 +5,10 @@ const ARROW = { arad: "mdi:arrow-top-right", apad: "mdi:arrow-bottom-right", sta
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const num = (v, d = 0) => Number(v).toLocaleString("hu-HU", { maximumFractionDigits: d });
 const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "±") + num(Math.abs(v), 1);
+const RATINGS = ["nagyon_alacsony", "alacsony", "atlagos", "magas", "nagyon_magas"];
+const TEMP_COLORS = ["#3b6fd4", "#2fa4e7", "#2f9e62", "#e08a00", "#d9482b"];
+const LEVEL_COLORS = ["#a8551c", "#d08a1d", "#2f9e62", "#2f7fd6", "#5b45c4"];
+const deg = (v) => Number(v).toLocaleString("hu-HU", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).replace("-", "−");
 const cm = (v) => (v == null ? "" : `${num(v)} cm`);
 const W = 440, H = 190;
 
@@ -12,18 +16,18 @@ class VizallasCard extends HTMLElement {
   static getStubConfig() { return {}; }
 
   static getConfigForm() {
-    const labels = { title: "Cím", entities: "Vízmércék (üresen: mind)", staff: "Vízmérce a kép szélén", list: "Lista a többi mércéről", animate: "Mozgó hullámok" };
+    const labels = { title: "Cím", entities: "Vízmércék (üresen: mind)", staff: "Vízmérce a kép szélén", list: "Lista a többi mércéről", animate: "Mozgó hullámok", rating: "Alacsony vagy magas-e a víz", temperature: "Vízhőfok (Balaton)" };
     return {
       schema: [
         { name: "title", selector: { text: {} } },
         { name: "entities", selector: { entity: { multiple: true, filter: { integration: PLATFORM, domain: "sensor" } } } },
-        { type: "grid", name: "", schema: ["staff", "list", "animate"].map((name) => ({ name, default: true, selector: { boolean: {} } })) },
+        { type: "grid", name: "", schema: ["staff", "list", "animate", "rating", "temperature"].map((name) => ({ name, default: true, selector: { boolean: {} } })) },
       ],
       computeLabel: (s) => labels[s.name],
     };
   }
 
-  setConfig(config) { this._config = { staff: true, list: true, animate: true, ...config }; this._key = ""; if (this._hass) this.hass = this._hass; }
+  setConfig(config) { this._config = { staff: true, list: true, animate: true, rating: true, temperature: true, ...config }; this._key = ""; if (this._hass) this.hass = this._hass; }
   getCardSize() { return 5; }
 
   set hass(hass) {
@@ -32,11 +36,14 @@ class VizallasCard extends HTMLElement {
     let ids = this._config.entities?.length ? this._config.entities
       : Object.values(reg).filter((e) => e.platform === PLATFORM && e.translation_key === "level" && !e.hidden).map((e) => e.entity_id);
     ids = ids.filter((id) => hass.states[id]?.attributes.elozmeny);
-    const key = JSON.stringify([ids.map((id) => [id, hass.states[id].last_updated]), this._sel, this._config]);
+    // the temperature is another sensor of the same device
+    const temps = Object.values(reg).filter((e) => e.platform === PLATFORM && e.translation_key === "temperature" && !e.hidden);
+    const temp = Object.fromEntries(ids.map((id) => [id, this._config.temperature && reg[id]?.device_id && temps.find((e) => e.device_id === reg[id].device_id)?.entity_id]));
+    const key = JSON.stringify([ids.map((id) => [id, hass.states[id].last_updated, hass.states[temp[id]]?.last_updated]), this._sel, this._config]);
     if (key === this._key) return;
     this._key = key;
     const order = ["duna", "tisza", "balaton"]; const rank = (a) => (order.indexOf((a.viz || "").toLowerCase()) + 9) % 9;
-    const items = ids.map((id) => ({ id, v: Number(hass.states[id].state), ...hass.states[id].attributes }));
+    const items = ids.map((id) => ({ id, v: Number(hass.states[id].state), ...hass.states[id].attributes, temp: temp[id] && hass.states[temp[id]]?.attributes.ertekeles ? { id: temp[id], v: Number(hass.states[temp[id]].state), unit: hass.states[temp[id]].attributes.unit_of_measurement, ...hass.states[temp[id]].attributes } : null }));
     if (!this._config.entities?.length) items.sort((a, b) => b.fokozat - a.fokozat || rank(a) - rank(b));
     this._render(items);
   }
@@ -46,13 +53,13 @@ class VizallasCard extends HTMLElement {
     const main = items.find((i) => i.id === this._sel) || items[0];
     if (!main) { root.innerHTML = `<style>${CSS}</style><ha-card><div class="none">Nincs vízmérce beállítva, vagy még nem jött adat.</div></ha-card>`; return; }
     const rest = this._config.list ? items.filter((i) => items.length > 1) : [];
-    root.innerHTML = `<style>${CSS}</style><ha-card>${this._hero(main)}
+    root.innerHTML = `<style>${CSS}</style><ha-card>${this._hero(main)}${this._config.rating && main.ertekeles ? this._levelStrip(main) : ""}${main.temp ? this._temp(main.temp) : ""}
       ${rest.length ? `<div class="list">${rest.map((i) => this._row(i, i === main)).join("")}</div>` : ""}
-      <div class="src">Forrás: <a href="https://www.vizugy.hu" target="_blank" rel="noreferrer">www.vizugy.hu</a> (OVF) · tájékoztató adat</div></ha-card>`;
+      <div class="src">Forrás: <a href="https://www.vizugy.hu" target="_blank" rel="noreferrer">www.vizugy.hu</a> (OVF)${main.temp ? `, vízhőfok: <a href="https://odp.met.hu" target="_blank" rel="noreferrer">HungaroMet</a>` : ""} · tájékoztató adat</div></ha-card>`;
     root.querySelectorAll("[data-id]").forEach((r) => r.addEventListener("click", () => { this._sel = r.dataset.id; this.hass = this._hass; }));
-    root.querySelector(".level").addEventListener("click", () => {
-      const e = new Event("hass-more-info", { bubbles: true, composed: true }); e.detail = { entityId: main.id }; this.dispatchEvent(e);
-    });
+    const more = (entityId) => { const e = new Event("hass-more-info", { bubbles: true, composed: true }); e.detail = { entityId }; this.dispatchEvent(e); };
+    root.querySelectorAll(".level,.lv").forEach((e) => e.addEventListener("click", () => more(main.id)));
+    root.querySelector(".temp")?.addEventListener("click", () => more(main.temp.id));
   }
 
   _scale(i, h, top, bottom) {
@@ -90,6 +97,24 @@ class VizallasCard extends HTMLElement {
       <div class="note">${note}</div>${this._config.staff ? this._staff(i) : ""}</div>
       <div class="facts">${[[this._time(i.mert), "mérés ideje"], [cm(i.fokok[0]), "I. fok"], [cm(i.lnv), "rekord magas"], [cm(i.lkv), "rekord alacsony"]]
         .filter((f) => f[0]).map((f) => `<div><b>${f[0]}</b><span>${f[1]}</span></div>`).join("")}</div>`;
+  }
+
+  /* Low or high for the time of the year? The green band is the usual range (the middle half of the years) */
+  _strip(cls, r, at, icon, name, colors, unit, fmt, words, end) {
+    const c = colors[RATINGS.indexOf(r.ertekeles)], pad = (r.ritka_felett - r.ritka_alatt) * 0.2 || 1;
+    const lo = Math.min(r.ritka_alatt, at) - pad, hi = Math.max(r.ritka_felett, at) + pad, p = (v) => ((v - lo) / (hi - lo) * 100).toFixed(1);
+    const diff = Math.abs(r.elteres) < (unit === "°C" ? 0.3 : 2) ? "a szokásos körül" : `${fmt(Math.abs(r.elteres))} ${unit === "cm" ? "cm-rel" : "°C-kal"} ${words[r.elteres > 0 ? 1 : 0]} a szokásosnál`;
+    return `<button class="strip ${cls}"><div class="tt"><ha-icon icon="${icon}" style="color:${c}"></ha-icon><b>${name}</b>
+        <span class="chip" style="background:${c}">${esc(r.ertekeles_szoveg)}</span><span class="td">${r.valtozas_24h == null ? "" : `${signed(r.valtozas_24h)} ${unit} / nap`}</span></div>
+      <div class="bar" style="background:linear-gradient(90deg,${colors[0]},${colors[1]} ${p(r.szokasos_tol)}%,${colors[3]} ${p(r.szokasos_ig)}%,${colors[4]})"><i style="left:${p(r.szokasos_tol)}%;width:${(p(r.szokasos_ig) - p(r.szokasos_tol)).toFixed(1)}%"></i><em style="left:${p(at)}%;background:${c}"></em></div>
+      <div class="ts">${diff} · ilyenkor ${fmt(r.szokasos_tol)}–${fmt(r.szokasos_ig)} ${unit}${end}</div></button>`;
+  }
+
+  _levelStrip(i) { return this._strip("lv", i, i.szokasos + i.elteres, "mdi:waves-arrow-up", "Vízállás", LEVEL_COLORS, "cm", num, ["alacsonyabb", "magasabb"], ""); }
+
+  _temp(t) {
+    const f = t.unit === "°F";  // the attributes are always in °C, the state may have been switched to °F
+    return this._strip("temp", t, t.szokasos + t.elteres, "mdi:thermometer-water", `${deg(t.v)} ${f ? "°F" : "°C"}`, TEMP_COLORS, "°C", deg, ["hidegebb", "melegebb"], ` · mérés: ${esc(t.meroallomas)}, ${this._time(t.mert)}`);
   }
 
   _time(iso) { const d = new Date(iso), n = new Date(); const t = d.toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === n.toDateString() ? t : `${d.getMonth() + 1}.${d.getDate()}. ${t}`; }
@@ -137,6 +162,14 @@ ha-card{overflow:hidden}
 .staff em{position:absolute;right:15px;margin-bottom:-5px;border:5px solid transparent;border-left-color:#fff;z-index:2}
 .facts{display:flex;justify-content:space-around;gap:8px;padding:12px 14px;text-align:center}
 .facts b{display:block;font-size:15px;color:var(--primary-text-color)}.facts span{font-size:11.5px;color:var(--secondary-text-color)}
+.strip{all:unset;box-sizing:border-box;display:block;width:100%;cursor:pointer;padding:10px 16px 12px;border-top:1px solid var(--divider-color);color:var(--primary-text-color)}
+.strip:focus-visible{outline:2px solid var(--primary-color);outline-offset:-2px}
+.tt{display:flex;align-items:center;gap:8px;--mdc-icon-size:22px}.tt b{font-size:20px}
+.chip{color:#fff;font-size:12.5px;font-weight:700;border-radius:20px;padding:2px 10px;text-shadow:0 0 2px rgba(0,0,0,.35)}
+.td{margin-left:auto;font-size:12.5px;color:var(--secondary-text-color);white-space:nowrap}
+.bar{position:relative;height:8px;border-radius:5px;margin:10px 0 7px}
+.bar i{position:absolute;top:0;bottom:0;background:#2f9e62}.bar em{position:absolute;top:-4px;width:12px;height:12px;margin-left:-8px;border-radius:50%;border:2px solid var(--card-background-color,#fff);box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.ts{font-size:12px;color:var(--secondary-text-color)}
 .list{border-top:1px solid var(--divider-color);padding:4px 0}
 .row{display:flex;align-items:center;gap:10px;padding:8px 16px;cursor:pointer;--mdc-icon-size:18px;color:var(--secondary-text-color)}
 .row.on{background:var(--secondary-background-color)}
