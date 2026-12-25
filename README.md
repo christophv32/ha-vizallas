@@ -19,6 +19,8 @@ A **Duna, a Tisza, a Balaton** és a többi magyar folyó, patak és tó vízál
 - Az **aktuális vízállást**, a napi változást, és hogy a víz árad vagy apad.
 - Az **elmúlt 7 napot**: a kártyán maga a víz a grafikon (a telepítéstől kezdve gyűlik).
 - Mennyi van még az **I. fokú árvízvédelmi készültségi szintig**, és ha elérte, melyik foknál jár.
+- Hogy a vízállás az évnek ebben a szakában **alacsony, átlagos vagy magas**.
+- A **Balaton vízhőfokát**, ugyanilyen értékeléssel.
 - A mérce teljes tartományát a valaha mért legkisebb és legnagyobb vízállás között.
 
 ## Telepítés
@@ -60,6 +62,8 @@ entities:                # nem kötelező, alapból mind
 staff: true              # vízmérce a kép szélén
 list: true               # lista a mércékről
 animate: true            # mozgó hullámok
+rating: true             # alacsony, átlagos vagy magas-e a víz
+temperature: true        # vízhőfok (Balaton)
 ```
 
 ## Árvízi értesítés
@@ -106,7 +110,22 @@ Mércénként egy eszköz jön létre:
 | Entitás | Tartalom |
 | --- | --- |
 | Vízállás | cm, attribútumban: napi változás, irány, fokozat, a következő fok, rekordok, 7 napos előzmény |
+| Vízhőfok | °C, csak a balatoni mércéknél. Attribútumban: értékelés, a szokásos tartomány, eltérés, napi változás |
 | Árvízi készültség | be, ha a víz az I. fokú szinten vagy felette van (csak ahol van megállapított szint) |
+
+## Alacsony, átlagos vagy magas?
+
+A vízállást és a vízhőfokot is a **2002–2025 közötti** mérésekhez viszonyítja, mindig az adott naptári nap körüli hetekhez:
+
+| Értékelés | Jelentése |
+| --- | --- |
+| Nagyon alacsony / Nagyon magas | tíz évből legfeljebb egyszer ilyen |
+| Alacsony / Magas | a szokásos sáv alatt, illetve felett |
+| Átlagos | a szokásos sávban (az évek középső fele) |
+
+- **Vízállás:** a Balatonnál, a Velencei-tónál, a Fertő tónál, valamint a Duna és a Tisza fontosabb mércéinél (Nagybajcs, Győr, Komárom, Esztergom, Nagymaros, Vác, Budapest, Dunaújváros, Paks, Baja, Mohács, Vásárosnamény, Záhony, Tokaj, Tiszafüred, Szolnok, Csongrád, Szeged). A Balaton többi mércéjét a tó átlagához hasonlítja. Ez nem árvízi jelzés: a „Nagyon magas” is lehet jóval az I. fok alatt.
+- **Vízhőfok:** a Balaton vizét a HungaroMet **Siófoknál** méri, ezért minden balatoni mércénél ez az érték látszik. A tó más részén a víz ettől eltérhet, főleg a sekély déli parton és nagy szélben.
+- A Balatonnál az elmúlt 24 óra átlaga számít, ha már összegyűlt, hogy a szél vagy egy meleg délután ne tévesszen meg.
 
 ## Tudnivalók
 
@@ -121,7 +140,8 @@ Mércénként egy eszköz jön létre:
 ## Adatforrás
 
 - **Vízállások:** Országos Vízügyi Főigazgatóság, [www.vizugy.hu](https://www.vizugy.hu), a „Fontosabb vízmércék vízállásai” [RSS-csatorna](https://www.vizugy.hu/rss/?type=1). A csatorna a forrás feltüntetésével és linkelésével használható, ezért a kártya alján ott a hivatkozás, kérlek hagyd is ott.
-- **Készültségi szintek, rekordok, folyamkilométerek:** OVF, [data.vizugy.hu](https://data.vizugy.hu), a forrás feltüntetésével szabadon felhasználható.
+- **Készültségi szintek, rekordok, folyamkilométerek, sokéves vízállások:** OVF, [data.vizugy.hu](https://data.vizugy.hu), a forrás feltüntetésével szabadon felhasználható.
+- **Vízhőfok:** Adatbázis: Meteorológiai Adattár, HungaroMet Nonprofit Zrt., [odp.met.hu](https://odp.met.hu). A mért érték változtatás nélkül jelenik meg. A napi átlag, a napi változás és a szokásos tartomány ezekből a mérésekből **számított, feldolgozott adat**, nem a HungaroMet közlése.
 
 Az integráció semmit nem küld ki rólad: a teljes csatornát tölti le, és a választott mércéket a saját Home Assistantedben keresi ki belőle.
 

@@ -13,6 +13,9 @@ from custom_components.vizallas.api import FEED_URL, WaterApiError, parse_feed
 from custom_components.vizallas.const import CARD_URL, DOMAIN, EVENT_GRADE
 from custom_components.vizallas.model import evaluate, grade, sort_key, station_info, station_label
 from custom_components.vizallas.stations import STATIONS
+from custom_components.vizallas.temperature import TEMP_URL
+
+from .test_temperature import table
 
 NOW = datetime(2027, 3, 1, 8, 0, tzinfo=timezone.utc)
 BUDAPEST, BALATON, BROOK = "Budapest|891", "Balaton átlag|155", "Mintafalva, híd &amp; zsilip|200"
@@ -98,6 +101,11 @@ def test_evaluate_daily():
     assert (r["valtozas_24h"], r["irany"]) == (1, "stagnal")
 
 
+@pytest.fixture(autouse=True)
+def no_temperature(aioclient_mock):
+    aioclient_mock.get(TEMP_URL, status=503)
+
+
 async def setup(hass, *keys):
     flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(flow["flow_id"], {"stations": list(keys)})
@@ -105,10 +113,15 @@ async def setup(hass, *keys):
     return result
 
 
-async def later(hass, freezer, mock, delta=timedelta(minutes=61), **levels):
+async def later(hass, freezer, mock, delta=timedelta(minutes=61), temperature=None, **levels):
     freezer.tick(delta)
     mock.clear_requests()
-    mock.get(FEED_URL, text=feed(datetime.now(timezone.utc).replace(microsecond=0), **levels))
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    mock.get(FEED_URL, text=feed(now, **levels))
+    if temperature is None:
+        mock.get(TEMP_URL, status=503)
+    else:
+        mock.get(TEMP_URL, content=table((now, temperature)))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
 
@@ -175,3 +188,22 @@ async def test_card_served(hass: HomeAssistant, hass_client, aioclient_mock, fre
     aioclient_mock.get(FEED_URL, text=feed())
     await setup(hass, BUDAPEST)
     assert (await (await hass_client()).get(CARD_URL)).status == 200
+
+
+async def test_water_temperature(hass: HomeAssistant, aioclient_mock, freezer):
+    freezer.move_to(NOW)
+    aioclient_mock.get(FEED_URL, text=feed())
+    await setup(hass, BUDAPEST, BALATON)
+    sensor = "sensor.balaton_atlag_water_temperature"
+    # its source is down: the levels work without it
+    assert hass.states.get(sensor).state == "unavailable"
+    assert hass.states.get("sensor.balaton_atlag_water_level").state == "41.0"
+    assert hass.states.get("sensor.duna_budapest_water_temperature") is None
+    await later(hass, freezer, aioclient_mock, temperature=9.4)
+    state = hass.states.get(sensor)
+    assert (state.state, state.attributes["ertekeles_szoveg"], state.attributes["meroallomas"]) == ("9.4", "Nagyon magas", "Siófok")
+    assert "HungaroMet" in state.attributes["attribution"]
+    await later(hass, freezer, aioclient_mock)
+    assert hass.states.get(sensor).state == "9.4"  # one failure does not matter
+    await later(hass, freezer, aioclient_mock, delta=timedelta(hours=7))
+    assert hass.states.get(sensor).state == "unavailable"

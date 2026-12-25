@@ -14,11 +14,14 @@ from homeassistant.util import dt as dt_util
 
 from .api import WaterApiError, fetch_feed
 from .const import CONF_STATIONS, DOMAIN, EVENT_GRADE, UPDATE_INTERVAL
+from .level_normal import evaluate_level
 from .model import GRADE_TEXT, evaluate, station_label
+from .temperature import TemperatureError, evaluate_temperature, fetch_temperature, has_temperature
 
 _LOGGER = logging.getLogger(__name__)
 _KEEP = timedelta(days=7, hours=2)
 _STOPPED = timedelta(hours=26)  # there are gauges read once a day
+_TEMP_STOPPED = timedelta(hours=6)
 
 
 class WaterCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
@@ -29,6 +32,8 @@ class WaterCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self.stations: dict[str, dict[str, Any]] = {s["id"]: s for s in entry.options[CONF_STATIONS]}
         self._store: Store[dict[str, Any]] = Store(hass, 1, DOMAIN)
         self._saved: dict[str, Any] | None = None
+        self.temperature: dict[str, Any] | None = None  # Lake Balaton, None if there is no fresh reading
+        self._temp_failed = False
 
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         if self._saved is None:
@@ -59,13 +64,36 @@ class WaterCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             if result is None or now - datetime.fromtimestamp(points[-1][0], timezone.utc) > _STOPPED:
                 continue
             out[key] = result
+            result["ertekeles"] = evaluate_level(info, [(dt_util.as_local(dt_util.utc_from_timestamp(t)), v) for t, v in points])
             if result["fokozat"] != previous:
                 grades[key] = result["fokozat"]
                 # on the first reading only a real alert is news
                 if previous is not None or result["fokozat"]:
                     self._tell(info, result, previous or 0)
+        if any(has_temperature(info) for info in self.stations.values()):
+            await self._update_temperature(now)
         self._store.async_delay_save(lambda: self._saved, 1)
         return out
+
+    async def _update_temperature(self, now: datetime) -> None:
+        """Another source: if it is down, the water levels still have to work."""
+        points: list[list[float]] = self._saved.setdefault("temperature", [])
+        try:
+            when, value = await fetch_temperature(async_get_clientsession(self.hass), now)
+        except TemperatureError as err:
+            if not self._temp_failed:
+                _LOGGER.warning("No water temperature from odp.met.hu: %s", err)
+            self._temp_failed = True
+        else:
+            self._temp_failed = False
+            if not points or when.timestamp() > points[-1][0]:
+                points.append([int(when.timestamp()), value])
+        points[:] = [p for p in points if p[0] >= (now - _KEEP).timestamp()]
+        fresh = bool(points) and now.timestamp() - points[-1][0] <= _TEMP_STOPPED.total_seconds()
+        self.temperature = (
+            evaluate_temperature([(dt_util.as_local(dt_util.utc_from_timestamp(t)), v) for t, v in points])
+            if fresh else None
+        )
 
     def _tell(self, info: dict[str, Any], result: dict[str, Any], previous: int) -> None:
         current = result["fokozat"]

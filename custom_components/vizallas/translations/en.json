@@ -43,6 +43,9 @@
     "sensor": {
       "level": {
         "name": "Water level"
+      },
+      "temperature": {
+        "name": "Water temperature"
       }
     },
     "binary_sensor": {

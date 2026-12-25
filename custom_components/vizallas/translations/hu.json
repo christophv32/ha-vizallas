@@ -43,6 +43,9 @@
     "sensor": {
       "level": {
         "name": "Vízállás"
+      },
+      "temperature": {
+        "name": "Vízhőfok"
       }
     },
     "binary_sensor": {

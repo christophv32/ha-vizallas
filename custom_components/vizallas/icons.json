@@ -3,6 +3,9 @@
     "sensor": {
       "level": {
         "default": "mdi:waves"
+      },
+      "temperature": {
+        "default": "mdi:thermometer-water"
       }
     }
   }
