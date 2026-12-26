@@ -4,12 +4,13 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import aiohttp
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.util import dt as dt_util
 
 from .api import WaterApiError, fetch_feed
@@ -20,7 +21,12 @@ _LOGGER = logging.getLogger(__name__)
 
 
 async def _load(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
-    feed = await fetch_feed(async_get_clientsession(hass), dt_util.utcnow())
+    # without cookies, see WaterCoordinator
+    session = async_create_clientsession(hass, auto_cleanup=False, cookie_jar=aiohttp.DummyCookieJar())
+    try:
+        feed = await fetch_feed(session, dt_util.utcnow())
+    finally:
+        session.detach()
     infos = sorted((station_info(key, reading) for key, reading in feed.items()), key=sort_key)
     return {i["id"]: i for i in infos}
 
