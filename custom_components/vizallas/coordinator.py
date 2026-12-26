@@ -5,9 +5,11 @@ from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any
 
+import aiohttp
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.aiohttp_client import async_create_clientsession, async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -34,6 +36,10 @@ class WaterCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self._saved: dict[str, Any] | None = None
         self.temperature: dict[str, Any] | None = None  # Lake Balaton, None if there is no fresh reading
         self._temp_failed = False
+        self._feed_failed = False
+        # www.vizugy.hu sends a session cookie. Once the server loses that session, it can answer with an error 500
+        # to everyone who still sends the cookie, and the shared session would send it until a restart.
+        self._feed_session = async_create_clientsession(hass, cookie_jar=aiohttp.DummyCookieJar())
 
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         if self._saved is None:
@@ -42,9 +48,15 @@ class WaterCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         grades: dict[str, int] = self._saved.setdefault("grades", {})
         now = dt_util.utcnow()
         try:
-            feed = await fetch_feed(async_get_clientsession(self.hass), now)
+            feed = await fetch_feed(self._feed_session, now)
+            self._feed_failed = False
         except WaterApiError as err:
-            raise UpdateFailed(f"www.vizugy.hu: {err}") from err
+            if not any(history.get(key) for key in self.stations):
+                raise UpdateFailed(f"www.vizugy.hu: {err}") from err
+            if not self._feed_failed:  # the last readings stay until they are too old
+                _LOGGER.warning("No new water levels from www.vizugy.hu: %s", err)
+            self._feed_failed = True
+            feed = {}
         for key in [k for k in history if k not in self.stations]:
             del history[key]
 

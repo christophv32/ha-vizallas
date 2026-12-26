@@ -207,3 +207,23 @@ async def test_water_temperature(hass: HomeAssistant, aioclient_mock, freezer):
     assert hass.states.get(sensor).state == "9.4"  # one failure does not matter
     await later(hass, freezer, aioclient_mock, delta=timedelta(hours=7))
     assert hass.states.get(sensor).state == "unavailable"
+
+
+async def test_last_reading_stays_during_an_outage(hass: HomeAssistant, aioclient_mock, freezer, caplog):
+    freezer.move_to(NOW)
+    aioclient_mock.get(FEED_URL, text=feed())
+    await setup(hass, BUDAPEST)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(FEED_URL, status=500)
+    aioclient_mock.get(TEMP_URL, status=503)
+    sensor = "sensor.duna_budapest_water_level"
+    for _ in range(3):
+        freezer.tick(timedelta(hours=8))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert hass.states.get(sensor).state == "589.0"
+    assert caplog.text.count("No new water levels") == 1
+    freezer.tick(timedelta(hours=3))  # too old
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "unavailable"
