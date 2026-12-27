@@ -20,6 +20,7 @@ from .certs import feed_ssl_context
 
 FEED_URL = "https://www.vizugy.hu/rss/?type=1"
 _LOCAL = ZoneInfo("Europe/Budapest")
+_AHEAD = timedelta(minutes=10)  # the clocks can differ a little
 _TIMEOUT = aiohttp.ClientTimeout(total=60)
 _ITEM = re.compile(r"<item>(.*?)</item>", re.S)
 _TITLE = re.compile(r"<title>(.*?):\s*(-?\d+)\s*cm\s*-\s*LNV:\s*(-?\d*)\s*cm\s*</title>", re.S)
@@ -33,23 +34,38 @@ class WaterApiError(Exception):
     """The feed did not answer or is not usable."""
 
 
+def _read_time(text: str, now: datetime) -> datetime | None:
+    """Time of a reading. The feed has a 12-hour clock without AM or PM: 9:00 can be 21:00 too.
+
+    The later of the two is right if it is not in the future, because a gauge has only its last reading here.
+    """
+    # Hungarian local time, but the offset written after it is sometimes wrong (+0300)
+    when = parsedate_to_datetime(text).replace(tzinfo=_LOCAL)
+    if when.hour > 12:
+        return when if when <= now + _AHEAD else None
+    morning = when.replace(hour=when.hour % 12)
+    for option in (morning.replace(hour=morning.hour + 12), morning):
+        if option <= now + _AHEAD:
+            return option
+    return None
+
+
 def parse_feed(text: str, now: datetime) -> dict[str, dict[str, Any]]:
-    """Last readings by gauge key: ``{"Budapest|891": {"nev", "lnv", "ido", "szint"}}``."""
+    """Last readings by gauge key: ``{"Budapest|891": {"nev", "lnv", "ido", "szint", "nyers"}}``."""
     out: dict[str, dict[str, Any]] = {}
     for item in _ITEM.findall(text):
         title, date = _TITLE.search(item), _DATE.search(item)
         if not title or not date:
             continue  # a gauge without a value
         try:
-            # Hungarian local time, but the offset written after it is sometimes wrong (+0300)
-            when = parsedate_to_datetime(date[1].strip()).replace(tzinfo=_LOCAL)
+            when = _read_time(date[1].strip(), now)
         except ValueError:
             continue
-        if when > now + timedelta(hours=1):
+        if when is None:  # in the future
             continue
         name = " ".join(html.unescape(title[1]).split())
         record = int(title[3] or 0)
-        reading = {"nev": name, "lnv": record or None, "ido": when, "szint": float(title[2])}
+        reading = {"nev": name, "lnv": record or None, "ido": when, "szint": float(title[2]), "nyers": date[1].strip()}
         key = f"{name}|{record}"
         if key not in out or out[key]["ido"] < when:
             out[key] = reading

@@ -46,6 +46,7 @@ class WaterCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             self._saved = await self._store.async_load() or {}
         history: dict[str, list[list[float]]] = self._saved.setdefault("history", {})
         grades: dict[str, int] = self._saved.setdefault("grades", {})
+        seen: dict[str, list[Any]] = self._saved.setdefault("seen", {})
         now = dt_util.utcnow()
         try:
             feed = await fetch_feed(self._feed_session, now)
@@ -59,14 +60,21 @@ class WaterCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             feed = {}
         for key in [k for k in history if k not in self.stations]:
             del history[key]
+            seen.pop(key, None)
 
         out: dict[str, dict[str, Any]] = {}
         for key, info in self.stations.items():
             points = history.setdefault(key, [])
             if reading := feed.get(key):
                 stamp = int(reading["ido"].timestamp())
-                if not points or stamp > points[-1][0]:
+                # The morning reading of a gauge that sends nothing more would look like an evening one after 12 hours
+                # (see _read_time), so the same text with the same level is the same reading.
+                now_seen = [reading["nyers"], reading["szint"]]
+                # history from before 0.2.2 has no text: there the morning reading itself tells it
+                known = seen[key] == now_seen if key in seen else [stamp - 12 * 3600, reading["szint"]] in points[-1:]
+                if not known and (not points or stamp > points[-1][0]):
                     points.append([stamp, reading["szint"]])
+                seen[key] = now_seen
             oldest = (now - _KEEP).timestamp()
             points[:] = [p for p in points if p[0] >= oldest]
             previous = grades.get(key)
